@@ -2764,7 +2764,7 @@ export type PositionStrengthPlayer = {
 export type PositionStrengthRow = {
   rank: number;
   team: Team;
-  score: number; // average of the top-N players' values
+  score: number; // total of the top-N players' values
   players: PositionStrengthPlayer[]; // the top-N that were counted
 };
 export type PositionGroup = {
@@ -2793,7 +2793,7 @@ export const POSITION_STRENGTH_DEFS = [
 ] as const;
 
 /**
- * Ranks every team by positional depth: for each position, average the points
+ * Ranks every team by positional depth: for each position, total the points
  * per game of each team's best N players at that spot (N per
  * POSITION_STRENGTH_DEFS). Per game rather than season totals, so a player who
  * missed time to injury isn't marked down for it. Before any games are played
@@ -2806,7 +2806,7 @@ export const POSITION_STRENGTH_DEFS = [
  */
 export const getPositionStrength = cached(
   getPositionStrengthImpl,
-  "getPositionStrength-v5",
+  "getPositionStrength-v6",
 );
 async function getPositionStrengthImpl(
   year: number,
@@ -2987,9 +2987,9 @@ async function getPositionStrengthImpl(
       posRows.push({
         rank: 0,
         team,
-        // Average over the full count, so a team short a player at the spot
-        // is docked for the empty one.
-        score: players.reduce((a, p) => a + p.value, 0) / def.count,
+        // Total of the counted players' PPG — a team short a player at the
+        // spot just has nothing to add for the empty one.
+        score: players.reduce((a, p) => a + p.value, 0),
         players,
       });
     }

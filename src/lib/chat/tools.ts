@@ -139,7 +139,7 @@ export const CHAT_TOOLS: Anthropic.Tool[] = [
   ),
   tool(
     "get_power_rankings",
-    "The season's power rankings, the same ones the site shows: the latest weekly ranking with each team's movement (change: positive = moved up), plus every past week's ranking. They're hand-picked each week by a league member when submitted, otherwise computed from results. With position_groups, also ranks each team's depth at every position by its best players' average points per game played (so injured players aren't marked down for games missed).",
+    "The season's power rankings, the same ones the site shows: the latest weekly ranking with each team's movement (change: positive = moved up), plus every past week's ranking. They're hand-picked each week by a league member when submitted, otherwise computed from results. With position_groups, also ranks each team's depth at every position by its best players' combined points per game played (so injured players aren't marked down for games missed).",
     {
       year: YEAR,
       position_groups: {
@@ -610,7 +610,7 @@ const HANDLERS: Record<string, (input: Input) => Promise<unknown>> = {
               rankings: g.rows.map((r) => ({
                 rank: r.rank,
                 team: r.team,
-                avgPointsPerGame: r.score,
+                combinedPointsPerGame: r.score,
                 players: r.players.map((p) => ({
                   name: p.name,
                   pointsPerGame: p.value,
