@@ -254,8 +254,8 @@ async function PositionRankings({
             Teams ranked by their best {group.count} {group.label}
             {group.count > 1 ? "s" : ""} —{" "}
             {data.preseason
-              ? "by projected points."
-              : "by total points scored this season. Only players on the team's current roster count, bench included."}
+              ? "by projected points per game."
+              : `by ${group.count > 1 ? "average " : ""}points per game played this season, so games missed to injury don't count against a player.${data.minGames > 1 ? ` Players with fewer than ${data.minGames} games rank behind those with more.` : ""} Only players on the team's current roster count, bench included.`}
           </p>
 
           <div className="overflow-x-auto rounded-xl border border-border bg-surface">
@@ -265,7 +265,7 @@ async function PositionRankings({
                   <th className="px-4 py-3 font-medium">#</th>
                   <th className="px-4 py-3 font-medium">Team</th>
                   <th className="px-4 py-3 text-right font-medium">
-                    {group.label} pts
+                    {group.count > 1 ? "Avg PPG" : "PPG"}
                   </th>
                   <th className="px-4 py-3 font-medium">
                     Top {group.label}
@@ -303,6 +303,12 @@ async function PositionRankings({
                               <span className="tabular-nums text-foreground/70">
                                 {p.value.toFixed(1)}
                               </span>
+                              {p.games != null && (
+                                <span className="text-xs tabular-nums">
+                                  {" "}
+                                  ({p.games} GP)
+                                </span>
+                              )}
                               {i < r.players.length - 1 && (
                                 <span className="text-border"> ·</span>
                               )}

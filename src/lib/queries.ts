@@ -370,6 +370,8 @@ export type FraudRow = {
   pfPercentile: number;
   paPercentile: number;
   fraudScore: number;
+  /** All-time only: how many seasons were averaged into fraudScore. */
+  seasons?: number;
 };
 
 export type GameRow = {
@@ -600,7 +602,7 @@ async function getYearStatsImpl(year: number): Promise<YearStats> {
 }
 
 /** All-time aggregation of the year-stat leaderboards across every season. */
-export const getAllTimeStats = cached(getAllTimeStatsImpl, "getAllTimeStats");
+export const getAllTimeStats = cached(getAllTimeStatsImpl, "getAllTimeStats-v2");
 async function getAllTimeStatsImpl(): Promise<YearStats> {
   const seasons = await getSeasons(); // newest first
   const per = await Promise.all(seasons.map((s) => getYearStats(s.year)));
@@ -613,7 +615,12 @@ async function getAllTimeStatsImpl(): Promise<YearStats> {
     .flatMap((p) => p.subClub)
     .sort((a, b) => a.score - b.score);
 
-  // Fraud: aggregate W-L and PF/PA by franchise, then recompute percentiles.
+  // Fraud: each franchise's score is the average of its per-season scores.
+  // Recomputing percentiles from career PF/PA totals instead would rank a
+  // franchise with fewer seasons at the bottom of PF and PA just for having
+  // played fewer games — which reads as a huge fraud. Record/PF/PA shown are
+  // still career totals. Seasons with no finished games (e.g. week 1 of a new
+  // year, where every team is 0-0) don't count toward the average.
   type FAgg = {
     team: Team;
     wins: number;
@@ -621,14 +628,30 @@ async function getAllTimeStatsImpl(): Promise<YearStats> {
     ties: number;
     pf: number;
     pa: number;
+    seasons: number;
+    scoreSum: number;
+    pfPctSum: number;
+    paPctSum: number;
   };
   const fMap = new Map<number, FAgg>();
   for (const p of per) {
     for (const f of p.fraud) {
+      if (f.wins + f.losses + f.ties === 0) continue;
       const id = f.team.espn_id;
       let a = fMap.get(id);
       if (!a) {
-        a = { team: f.team, wins: 0, losses: 0, ties: 0, pf: 0, pa: 0 };
+        a = {
+          team: f.team,
+          wins: 0,
+          losses: 0,
+          ties: 0,
+          pf: 0,
+          pa: 0,
+          seasons: 0,
+          scoreSum: 0,
+          pfPctSum: 0,
+          paPctSum: 0,
+        };
         fMap.set(id, a); // first seen = latest season (per is newest first)
       }
       a.wins += f.wins;
@@ -636,35 +659,29 @@ async function getAllTimeStatsImpl(): Promise<YearStats> {
       a.ties += f.ties;
       a.pf += f.pointsFor;
       a.pa += f.pointsAgainst;
+      a.seasons += 1;
+      a.scoreSum += f.fraudScore;
+      a.pfPctSum += f.pfPercentile;
+      a.paPctSum += f.paPercentile;
     }
   }
   const fAggs = [...fMap.values()];
-  const pfs = fAggs.map((a) => a.pf);
-  const pas = fAggs.map((a) => a.pa);
-  const minPF = Math.min(...pfs);
-  const maxPF = Math.max(...pfs);
-  const minPA = Math.min(...pas);
-  const maxPA = Math.max(...pas);
-  const pct = (v: number, lo: number, hi: number) =>
-    hi > lo ? ((v - lo) / (hi - lo)) * 100 : 50;
   const fraud: FraudRow[] = fAggs
     .map((a) => {
       const games = a.wins + a.losses + a.ties;
-      const winPct = games ? (a.wins / games) * 100 : 0;
-      const pfPercentile = pct(a.pf, minPF, maxPF);
-      const paPercentile = pct(a.pa, minPA, maxPA);
       return {
         team: a.team,
         record: `${a.wins}-${a.losses}${a.ties ? `-${a.ties}` : ""}`,
         wins: a.wins,
         losses: a.losses,
         ties: a.ties,
-        winPct,
+        winPct: games ? (a.wins / games) * 100 : 0,
         pointsFor: a.pf,
         pointsAgainst: a.pa,
-        pfPercentile,
-        paPercentile,
-        fraudScore: winPct - pfPercentile * 0.75 - paPercentile * 0.5,
+        pfPercentile: a.pfPctSum / a.seasons,
+        paPercentile: a.paPctSum / a.seasons,
+        fraudScore: a.scoreSum / a.seasons,
+        seasons: a.seasons,
       };
     })
     .sort((a, b) => b.fraudScore - a.fraudScore);
@@ -2737,11 +2754,17 @@ export type PowerRow = {
   change: number | null; // rank change vs previous week (+ = moved up); null = new
 };
 
-export type PositionStrengthPlayer = { name: string; value: number };
+export type PositionStrengthPlayer = {
+  name: string;
+  /** Points per game played (projected points per game in the preseason). */
+  value: number;
+  /** NFL games played this season; null in the preseason. */
+  games: number | null;
+};
 export type PositionStrengthRow = {
   rank: number;
   team: Team;
-  score: number;
+  score: number; // average of the top-N players' values
   players: PositionStrengthPlayer[]; // the top-N that were counted
 };
 export type PositionGroup = {
@@ -2754,6 +2777,8 @@ export type PositionGroup = {
 export type PositionStrength = {
   year: number;
   preseason: boolean; // true = ranked by projected points, not points scored
+  /** Games a player needs before he can outrank players who've played that many. */
+  minGames: number;
   groups: PositionGroup[];
 };
 
@@ -2768,18 +2793,20 @@ export const POSITION_STRENGTH_DEFS = [
 ] as const;
 
 /**
- * Ranks every team by positional depth: for each position, sum each team's best
- * N players at that spot (N per POSITION_STRENGTH_DEFS). Uses total points once
- * games are played; before then (preseason) uses projected points.
+ * Ranks every team by positional depth: for each position, average the points
+ * per game of each team's best N players at that spot (N per
+ * POSITION_STRENGTH_DEFS). Per game rather than season totals, so a player who
+ * missed time to injury isn't marked down for it. Before any games are played
+ * (preseason) uses projected points.
  *
  * Eligibility is "is the player on this team's roster right now" (its latest
  * lineup, bench and IR included), so a traded or dropped player only counts for
- * the team that has him now. A player's value is his full-season total, points
- * scored for a previous team included.
+ * the team that has him now. A player's value covers his whole season, games
+ * played for a previous team included.
  */
 export const getPositionStrength = cached(
   getPositionStrengthImpl,
-  "getPositionStrength-v4",
+  "getPositionStrength-v5",
 );
 async function getPositionStrengthImpl(
   year: number,
@@ -2819,31 +2846,47 @@ async function getPositionStrengthImpl(
   );
   for (const { data } of results) if (data) rows.push(...(data as SlotQ[]));
 
-  // Whole-year fantasy points per player. player_season is the true full-season
-  // total (all NFL weeks, any fantasy team); but it's occasionally missing a
-  // player (e.g. Lamar Jackson), so we fall back to a box-score sum (every
-  // team's slots + waiver weeks) when it's absent/zero.
+  // Season points and NFL games played per player, for points per game.
+  // player_season is the true full-season line (all NFL weeks, any fantasy
+  // team); but it's occasionally missing a player (e.g. Lamar Jackson), so we
+  // fall back to the box scores (every team's slots + waiver weeks), counting
+  // each week he scored as a game played.
   const boxPts = new Map<string, number>();
+  const boxWeeks = new Map<string, Set<number>>();
+  const addBox = (name: string, week: number, pts: number) => {
+    boxPts.set(name, (boxPts.get(name) ?? 0) + pts);
+    if (pts === 0) return;
+    let weeks = boxWeeks.get(name);
+    if (!weeks) {
+      weeks = new Set();
+      boxWeeks.set(name, weeks);
+    }
+    weeks.add(week);
+  };
   for (const r of rows)
-    boxPts.set(
-      r.player_name,
-      (boxPts.get(r.player_name) ?? 0) + Number(r.points ?? 0),
-    );
+    addBox(r.player_name, weekOf.get(r.matchup_id) ?? 0, Number(r.points ?? 0));
   const { data: psRaw } = await supabase
     .from("player_season")
-    .select("player_name, total_points")
+    .select("player_name, total_points, games")
     .eq("year", year);
-  const psPts = new Map<string, number>(
+  const psLine = new Map<string, { points: number; games: number }>(
     (
-      (psRaw ?? []) as { player_name: string; total_points: number | null }[]
-    ).map((r) => [r.player_name, Number(r.total_points ?? 0)]),
+      (psRaw ?? []) as {
+        player_name: string;
+        total_points: number | null;
+        games: number | null;
+      }[]
+    ).map((r) => [
+      r.player_name,
+      { points: Number(r.total_points ?? 0), games: Number(r.games ?? 0) },
+    ]),
   );
   // Waiver weeks only for the players that need the fallback. The whole
   // season's free_agent_week (~5000 rows) is over the 1000-row response cap —
   // the rest was silently dropped — and nearly all of it would go unused.
   // A player has at most one waiver row per week, so 50 names stay under it.
   const fallbackNames = [...boxPts.keys()].filter(
-    (n) => !((psPts.get(n) ?? 0) > 0),
+    (n) => !((psLine.get(n)?.points ?? 0) > 0),
   );
   const FA_CHUNK = 50;
   const faResults = await Promise.all(
@@ -2852,7 +2895,7 @@ async function getPositionStrengthImpl(
       (_, i) =>
         supabase
           .from("free_agent_week")
-          .select("player_name, points")
+          .select("player_name, week, points")
           .eq("year", year)
           .in("player_name", fallbackNames.slice(i * FA_CHUNK, (i + 1) * FA_CHUNK)),
     ),
@@ -2860,17 +2903,25 @@ async function getPositionStrengthImpl(
   for (const { data } of faResults)
     for (const r of (data ?? []) as {
       player_name: string;
+      week: number;
       points: number | null;
     }[])
-      boxPts.set(
-        r.player_name,
-        (boxPts.get(r.player_name) ?? 0) + Number(r.points ?? 0),
-      );
-  const fullYear = (name: string) => {
-    const p = psPts.get(name) ?? 0;
-    return p > 0 ? p : (boxPts.get(name) ?? 0);
+      addBox(r.player_name, r.week, Number(r.points ?? 0));
+  const seasonLine = (name: string) => {
+    const ps = psLine.get(name);
+    const boxGames = boxWeeks.get(name)?.size ?? 0;
+    if (ps && ps.points > 0)
+      return { points: ps.points, games: ps.games > 0 ? ps.games : boxGames };
+    return { points: boxPts.get(name) ?? 0, games: boxGames };
   };
   const preseason = ![...boxPts.values()].some((v) => v > 0);
+
+  // Per-game averages are noisy over a game or two, so a player needs a few
+  // games before he can outrank someone who's cleared the bar — otherwise one
+  // big spot start beats a full season of steady production. Early in the year
+  // the bar drops to however many games have been played.
+  const gamesSoFar = Math.max(0, ...[...psLine.values()].map((p) => p.games));
+  const minGames = Math.min(3, Math.max(1, gamesSoFar));
 
   // Latest week with a lineup per team → its "current roster".
   const latestWeek = new Map<number, number>();
@@ -2910,23 +2961,35 @@ async function getPositionStrengthImpl(
       const team = teamById.get(tid);
       if (!team) continue;
       // Only the current roster is eligible — starters and bench alike. Once
-      // games are played they're valued by season points; the preseason has no
-      // points yet, so it uses projections.
-      const candidates: { name: string; value: number }[] = [
-        ...roster.entries(),
-      ]
+      // games are played they're valued by points per game played, so time
+      // missed to injury or a bye doesn't count against them; the preseason
+      // has no points yet, so it uses each player's weekly projection.
+      const candidates = [...roster.entries()]
         .filter(([, v]) => v.pos === def.pos)
-        .map(([name, v]) => ({
-          name,
-          value: preseason ? v.projected : fullYear(name),
-        }));
-      const players = candidates
-        .sort((a, b) => b.value - a.value)
-        .slice(0, def.count);
+        .map(([name, v]): PositionStrengthPlayer & { qualified: boolean } => {
+          if (preseason)
+            return { name, value: v.projected, games: null, qualified: true };
+          const { points, games } = seasonLine(name);
+          return {
+            name,
+            value: games > 0 ? points / games : 0,
+            games,
+            qualified: games >= minGames,
+          };
+        });
+      const players: PositionStrengthPlayer[] = candidates
+        .sort(
+          (a, b) =>
+            Number(b.qualified) - Number(a.qualified) || b.value - a.value,
+        )
+        .slice(0, def.count)
+        .map(({ name, value, games }) => ({ name, value, games }));
       posRows.push({
         rank: 0,
         team,
-        score: players.reduce((a, p) => a + p.value, 0),
+        // Average over the full count, so a team short a player at the spot
+        // is docked for the empty one.
+        score: players.reduce((a, p) => a + p.value, 0) / def.count,
         players,
       });
     }
@@ -2941,7 +3004,7 @@ async function getPositionStrengthImpl(
     };
   });
 
-  return { year, preseason, groups };
+  return { year, preseason, minGames, groups };
 }
 
 /**

@@ -208,6 +208,8 @@ export default async function YearStatsPage({
             Teams ranked by fraud score — a good record built on low points
             scored and an easy schedule (low points against) means a higher
             score. Regular season only.
+            {isAllTime &&
+              " All-time fraud score is the average of each season's score, so newer teams aren't marked down for having played fewer games. Record, PF, and PA are career totals."}
           </p>
           {noCompletedGames ? (
             <p className="text-sm text-muted">
@@ -224,8 +226,13 @@ export default async function YearStatsPage({
                     <th className="px-4 py-3 text-right font-medium">Record</th>
                     <th className="px-4 py-3 text-right font-medium">PF</th>
                     <th className="px-4 py-3 text-right font-medium">PA</th>
+                    {isAllTime && (
+                      <th className="px-4 py-3 text-right font-medium">
+                        Seasons
+                      </th>
+                    )}
                     <th className="px-4 py-3 text-right font-medium">
-                      Fraud Score
+                      {isAllTime ? "Avg Fraud Score" : "Fraud Score"}
                     </th>
                   </tr>
                 </thead>
@@ -249,6 +256,11 @@ export default async function YearStatsPage({
                       <td className="px-4 py-3 text-right tabular-nums text-muted">
                         {f.pointsAgainst.toFixed(1)}
                       </td>
+                      {isAllTime && (
+                        <td className="px-4 py-3 text-right tabular-nums text-muted">
+                          {f.seasons ?? "—"}
+                        </td>
+                      )}
                       <td className="px-4 py-3 text-right font-bold tabular-nums">
                         {f.fraudScore.toFixed(1)}
                       </td>
