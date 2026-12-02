@@ -80,7 +80,7 @@ export type Standing = {
  *  has finished AND it has scores. Everything that aggregates results should go
  *  through this rather than testing the scores directly — mid-week the live
  *  week has real-looking scores that are only partial. */
-function isPlayed(m: Matchup): boolean {
+export function isPlayed(m: Matchup): boolean {
   if (!m.final) return false;
   const hs = m.home_score ?? 0;
   const as = m.away_score ?? 0;

@@ -47,7 +47,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The Thursday that kicks off fantasy week 1: the Thursday after Labor Day
  *  (the first Monday of September), as a UTC-midnight stand-in. */
-function weekOneThursday(year: number): Date {
+export function weekOneThursday(year: number): Date {
   const sep1 = new Date(Date.UTC(year, 8, 1));
   const laborDay = 1 + ((1 - sep1.getUTCDay() + 7) % 7); // Mon = 1
   return new Date(Date.UTC(year, 8, laborDay + 3));

@@ -3,13 +3,24 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import BetaBadge from "@/components/BetaBadge";
 
-const NAV = [
+type NavItem = {
+  href: string;
+  label: string;
+  /** Labelled "Beta" in the menu. */
+  beta?: boolean;
+  /** Only shown once the visitor has picked their team (my-team cookie). */
+  needsTeam?: boolean;
+};
+
+const NAV: NavItem[] = [
   { href: "/", label: "Home" },
   { href: "/articles", label: "Articles" },
   { href: "/standings", label: "Standings" },
   { href: "/power-rankings", label: "Power Rankings" },
   { href: "/matchups", label: "Matchups" },
+  { href: "/pickems", label: "Pick'ems", beta: true, needsTeam: true },
   { href: "/teams", label: "Teams" },
   { href: "/year-stats", label: "Year Stats" },
   { href: "/player-comparisons", label: "Players" },
@@ -24,19 +35,35 @@ export default function SiteNav() {
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
 
+  // Team-only items are hidden until <html> carries data-my-team, which the
+  // head script (MY_TEAM_HEAD_SCRIPT) sets from the cookie before first paint
+  // and setMyTeamAttr updates when the team changes. Pure CSS, so CDN-cached
+  // pages show the right menu with no flash and no server-side cookie read.
+  // (Class names are spelled out in full so Tailwind can see them.)
+  const teamOnly = (item: NavItem, display: "inline-flex" | "flex") =>
+    !item.needsTeam
+      ? ""
+      : display === "flex"
+        ? "hidden [[data-my-team]_&]:flex"
+        : "hidden [[data-my-team]_&]:inline-flex";
+
   return (
     <>
       {/* Desktop */}
-      <nav className="hidden items-center gap-1 text-sm xl:flex">
+      {/* Tighter spacing until 2xl so all items (incl. team-only Pick'ems)
+          fit on one line at 1280px. */}
+      <nav className="hidden items-center gap-0.5 text-sm xl:flex 2xl:gap-1">
         {NAV.map((item) => (
           <Link
             key={item.href}
             href={item.href}
-            className={`whitespace-nowrap rounded-md px-3 py-1.5 transition-colors hover:bg-surface-2 hover:text-foreground ${
+            prefetch={item.needsTeam ? false : undefined}
+            className={`whitespace-nowrap rounded-md px-2.5 py-1.5 transition-colors hover:bg-surface-2 hover:text-foreground 2xl:px-3 ${
               isActive(item.href) ? "text-foreground" : "text-muted"
-            }`}
+            } ${teamOnly(item, "inline-flex")} items-center gap-1.5`}
           >
             {item.label}
+            {item.beta && <BetaBadge />}
           </Link>
         ))}
       </nav>
@@ -69,12 +96,14 @@ export default function SiteNav() {
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={item.needsTeam ? false : undefined}
                 onClick={() => setOpen(false)}
                 className={`rounded-md px-3 py-2.5 text-sm transition-colors hover:bg-surface-2 ${
                   isActive(item.href) ? "text-foreground" : "text-muted"
-                }`}
+                } ${teamOnly(item, "flex")} items-center gap-2`}
               >
                 {item.label}
+                {item.beta && <BetaBadge />}
               </Link>
             ))}
           </nav>
