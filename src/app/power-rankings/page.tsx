@@ -255,7 +255,7 @@ async function PositionRankings({
             {group.count > 1 ? "s" : ""} —{" "}
             {data.preseason
               ? "by projected points per game."
-              : `by ${group.count > 1 ? "their combined " : ""}points per game played this season, so games missed to injury don't count against a player.${data.minGames > 1 ? ` Players with fewer than ${data.minGames} games rank behind those with more.` : ""} Only players on the team's current roster count, bench included.`}
+              : `by ${group.count > 1 ? "their combined " : ""}points per game played this season, so games missed to injury don't count against a player.${data.minGames > 1 ? ` Players with fewer than ${data.minGames} games rank behind those with more, unless the team doesn't have enough players who've reached ${data.minGames}.` : ""} Only players on the team's current roster count, bench included.`}
           </p>
 
           <div className="overflow-x-auto rounded-xl border border-border bg-surface">

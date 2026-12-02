@@ -2777,7 +2777,8 @@ export type PositionGroup = {
 export type PositionStrength = {
   year: number;
   preseason: boolean; // true = ranked by projected points, not points scored
-  /** Games a player needs before he can outrank players who've played that many. */
+  /** Games a player needs before he can outrank players who've played that
+   *  many — dropped for a team without enough players who meet it. */
   minGames: number;
   groups: PositionGroup[];
 };
@@ -2806,7 +2807,7 @@ export const POSITION_STRENGTH_DEFS = [
  */
 export const getPositionStrength = cached(
   getPositionStrengthImpl,
-  "getPositionStrength-v6",
+  "getPositionStrength-v7",
 );
 async function getPositionStrengthImpl(
   year: number,
@@ -2977,10 +2978,16 @@ async function getPositionStrengthImpl(
             qualified: games >= minGames,
           };
         });
+      // The games minimum only applies when the team has enough players who
+      // meet it to fill every counted spot; otherwise it's dropped and the
+      // spot goes purely by PPG.
+      const enforceMin =
+        candidates.filter((c) => c.qualified).length >= def.count;
       const players: PositionStrengthPlayer[] = candidates
         .sort(
           (a, b) =>
-            Number(b.qualified) - Number(a.qualified) || b.value - a.value,
+            (enforceMin ? Number(b.qualified) - Number(a.qualified) : 0) ||
+            b.value - a.value,
         )
         .slice(0, def.count)
         .map(({ name, value, games }) => ({ name, value, games }));
