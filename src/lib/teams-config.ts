@@ -26,7 +26,7 @@ export const teamMeta: Record<number, TeamMeta> = {
   3: { color: "#7c4a21", art: "/team-art/tiennamon-square.webp", artFocus: "50% 18%" }, // jasonsexybod — TiennAmon Square — brown
   4: { color: "#dc2626", art: "/team-art/the-brumderdogs.webp", artFocus: "50% 28%" }, // drasktic — The Brumderdogs — red
   5: { color: "#9333ea", art: "/team-art/bjjs.webp", artFocus: "50% 40%" }, // ESPNfan2807758783 — BJJ's — purple
-  6: { color: "#1e3a8a", art: "/art/me-v-mich.png" }, // espn62403996 — dark blue
+  6: { color: "#1e3a8a", art: "/team-art/they-hit-the-second-bower.webp", artFocus: "50% 12%" }, // espn62403996 — They Hit the Second Bower — dark blue
   7: { color: "#ffb7c5", art: "/team-art/sauce.webp", artFocus: "50% 20%" }, // sauc3 — Sauce — sakura pink
   10: { color: "#eab308", art: "/art/jason-vs-varca-kicker-bowl.jpg" }, // fflubb — gold
   11: { color: "#14b8a6", art: "/team-art/the-brown-terrorists.webp", artFocus: "50% 18%" }, // Westy318 — The Brown Terrorists — teal
