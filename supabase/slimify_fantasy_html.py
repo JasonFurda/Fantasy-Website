@@ -104,6 +104,9 @@ def build_year_json(league, all_weeks_data, year):
 
             try:
                 matchups.append({
+                    # ESPN's bracket: NONE (regular season), WINNERS_BRACKET,
+                    # WINNERS_CONSOLATION_LADDER, LOSERS_CONSOLATION_LADDER.
+                    "playoffTier": getattr(m, 'matchup_type', None),
                     "away": {
                         "id": getattr(m.away_team, 'team_id', 0) if m.away_team else 0,
                         "name": getattr(m.away_team, 'team_name', 'Unknown') if m.away_team else 'Unknown',
@@ -310,15 +313,18 @@ def build_free_agent_weeks(league, payload, max_week=None):
 
 
 def build_schedule(league):
-    """Full regular-season schedule with home/away per week.
+    """Full schedule with home/away per week, playoff weeks included once ESPN
+    has paired them.
 
     `box_scores(week)` echoes the current week for future weeks, so it can't be
-    used to learn the upcoming schedule. The raw mMatchup view carries the real
-    pairings and home/away for every matchup period. Returns
-    [{week, homeEspnId, awayEspnId}] (team ids are ESPN team ids == our espn_id).
+    used to learn the upcoming schedule. The raw mMatchupScore view carries the
+    real pairings, home/away and bracket (playoffTierType; the plain mMatchup
+    view leaves that out) for every matchup period. Playoff byes (no away team)
+    are skipped. Returns [{week, homeEspnId, awayEspnId, playoffTier}] (team ids
+    are ESPN team ids == our espn_id).
     """
     try:
-        data = league.espn_request.league_get(params={"view": "mMatchup"})
+        data = league.espn_request.league_get(params={"view": "mMatchupScore"})
     except Exception as e:
         print(f"  schedule fetch error {e}")
         return []
@@ -329,7 +335,12 @@ def build_schedule(league):
         away = (g.get("away") or {}).get("teamId")
         if wk and home and away:
             out.append(
-                {"week": int(wk), "homeEspnId": int(home), "awayEspnId": int(away)}
+                {
+                    "week": int(wk),
+                    "homeEspnId": int(home),
+                    "awayEspnId": int(away),
+                    "playoffTier": g.get("playoffTierType") or "NONE",
+                }
             )
     return out
 

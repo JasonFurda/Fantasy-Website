@@ -4,7 +4,12 @@ import { updateTag } from "next/cache";
 import { getMyTeamEspnId } from "@/lib/my-team-server";
 import { getMatchups, getTeams } from "@/lib/queries";
 import { pickemWindow, formatEastern } from "@/lib/pickem-window";
-import { getPickemSeason, savePicks, PICKEMS_TAG } from "@/lib/pickems";
+import {
+  getPickemSeason,
+  isPickable,
+  savePicks,
+  PICKEMS_TAG,
+} from "@/lib/pickems";
 
 export type PickSubmitState = {
   ok: boolean;
@@ -63,7 +68,8 @@ export async function submitPicks(
     return { ok: false, message: "Your team isn't in this season's league." };
   }
   const espnByTeamId = new Map(teams.map((t) => [t.id, t.espn_id]));
-  const weekGames = matchups.filter((m) => m.week === win.week);
+  // Playoff games that don't count (consolation games) can't be picked.
+  const weekGames = matchups.filter((m) => m.week === win.week && isPickable(m));
   if (weekGames.length === 0) {
     return { ok: false, message: `Week ${win.week}'s matchups aren't set yet.` };
   }

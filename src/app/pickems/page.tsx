@@ -12,6 +12,7 @@ import {
   type PickResult,
 } from "@/lib/pickems";
 import { pickemWindow, formatEastern } from "@/lib/pickem-window";
+import { countedGamesNote } from "@/lib/league-config";
 import { teamColor } from "@/lib/teams-config";
 import { mineProps } from "@/lib/my-team-highlight";
 import BetaBadge from "@/components/BetaBadge";
@@ -290,10 +291,17 @@ function ThisWeek({
       </>
     );
 
+  // Playoff weeks where only some games count say so (the rest aren't listed).
+  const countedNote = countedGamesNote(data.year, win.week);
+  const noteLine = countedNote && (
+    <p className="text-sm text-muted">{countedNote}</p>
+  );
+
   if (weekGames.length === 0) {
     return (
       <div className="space-y-4">
         <Notice>{banner}</Notice>
+        {noteLine}
         <Notice>
           <span className="text-muted">
             Week {win.week}&apos;s matchups aren&apos;t set yet. They show up
@@ -330,6 +338,7 @@ function ThisWeek({
   return (
     <div className="space-y-4">
       <Notice>{banner}</Notice>
+      {noteLine}
 
       {win.status === "open" ? (
         <PickemsForm
@@ -443,7 +452,9 @@ function Standings({
         </div>
         <p className="mt-2 text-xs text-muted">
           Correct–incorrect, finished weeks only. The week being played counts
-          once it&apos;s final; a tied matchup counts for nobody.
+          once it&apos;s final; a tied matchup counts for nobody. In the
+          playoffs only the games that matter count — consolation games
+          aren&apos;t picked.
         </p>
       </section>
 

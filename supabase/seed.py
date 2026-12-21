@@ -210,18 +210,21 @@ def sync_year_payload(client: Client, payload: dict[str, Any]) -> None:
                 continue
             if aid not in id_by_espn or hid not in id_by_espn:
                 continue
-            matchup_rows.append(
-                {
-                    "year": year,
-                    "week": wk,
-                    "away_team_id": id_by_espn[aid],
-                    "home_team_id": id_by_espn[hid],
-                    "away_score": float(away.get("score", 0) or 0),
-                    "home_score": float(home.get("score", 0) or 0),
-                    "away_projected": float(away.get("projected", 0) or 0),
-                    "home_projected": float(home.get("projected", 0) or 0),
-                }
-            )
+            row = {
+                "year": year,
+                "week": wk,
+                "away_team_id": id_by_espn[aid],
+                "home_team_id": id_by_espn[hid],
+                "away_score": float(away.get("score", 0) or 0),
+                "home_score": float(home.get("score", 0) or 0),
+                "away_projected": float(away.get("projected", 0) or 0),
+                "home_projected": float(home.get("projected", 0) or 0),
+            }
+            # Only live ESPN pulls carry the bracket. Old data-{year}.json files
+            # don't, and re-seeding from one mustn't wipe the stored value.
+            if "playoffTier" in m:
+                row["playoff_tier"] = m.get("playoffTier") or "NONE"
+            matchup_rows.append(row)
             ordered_matchups.append((wk, m))
 
     if matchup_rows:
@@ -318,7 +321,8 @@ def sync_schedule(
 ) -> None:
     """Upsert skeleton (0-score) matchup rows for future weeks so the full
     schedule is visible before games are played. Only weeks strictly greater
-    than `min_week` are touched, so played/current data is never overwritten.
+    than `min_week` are upserted, so played/current data is never overwritten;
+    the stale-row cleanup below also covers `min_week` itself.
     """
     if not schedule:
         return
@@ -345,23 +349,33 @@ def sync_schedule(
                 "away_score": 0,
                 "home_projected": 0,
                 "away_projected": 0,
+                "playoff_tier": g.get("playoffTier") or "NONE",
             }
         )
-    if not rows:
-        return
-    client.table("matchups").upsert(
-        rows, on_conflict="year,week,away_team_id,home_team_id"
-    ).execute()
+    if rows:
+        client.table("matchups").upsert(
+            rows, on_conflict="year,week,away_team_id,home_team_id"
+        ).execute()
 
-    # Drop future skeleton rows ESPN no longer has (e.g. the schedule was
-    # regenerated after a change to the season length), so no week ends up
-    # with stale extra games. Only unplayed (0-0) future rows are removed.
-    keep = {(r["week"], r["home_team_id"], r["away_team_id"]) for r in rows}
+    # Drop skeleton rows ESPN no longer has (the schedule was regenerated after
+    # a change to the season length, or ESPN re-paired a playoff week once the
+    # bracket was set), so no week ends up with stale extra games. The current
+    # week is included: its consolation games can be re-paired the day it
+    # starts, after its old skeleton rows were written. Only unplayed (0-0) rows
+    # are removed, and only ones the schedule doesn't list, so a real game
+    # that hasn't kicked off is kept.
+    keep: set[tuple[int, Any, Any]] = set()
+    for g in schedule:
+        wk = int(g.get("week", 0) or 0)
+        hid = id_by_espn.get(int(g.get("homeEspnId", 0) or 0))
+        aid = id_by_espn.get(int(g.get("awayEspnId", 0) or 0))
+        if wk >= min_week and hid and aid:
+            keep.add((wk, hid, aid))
     existing = (
         client.table("matchups")
         .select("id, week, home_team_id, away_team_id, home_score, away_score")
         .eq("year", year)
-        .gt("week", min_week)
+        .gte("week", min_week)
         .execute()
     )
     stale = [
@@ -373,7 +387,7 @@ def sync_schedule(
     ]
     if stale:
         client.table("matchups").delete().in_("id", stale).execute()
-        print(f"  Removed {len(stale)} stale future matchup row(s).")
+        print(f"  Removed {len(stale)} stale unplayed matchup row(s).")
 
 
 def sync_pro_byes(client: Client, year: int, rows_in: list[dict[str, Any]]) -> None:

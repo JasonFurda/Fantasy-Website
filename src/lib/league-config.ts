@@ -21,6 +21,63 @@ export function isPlayoffWeek(year: number, week: number): boolean {
   return week >= playoffStartWeek(year);
 }
 
+/** ESPN's bracket for a game (`matchups.playoff_tier`, synced daily). */
+export type PlayoffTier =
+  | "NONE" // regular season
+  | "WINNERS_BRACKET" // the championship bracket: round 1, semis, final
+  | "WINNERS_CONSOLATION_LADDER" // placement games for teams knocked out of it (5th, 3rd)
+  | "LOSERS_CONSOLATION_LADDER"; // the teams that missed the playoffs
+
+type CountedGames = ({ only: PlayoffTier[] } | { except: PlayoffTier[] }) & {
+  /** One line for the UI explaining which games count that week. */
+  note: string;
+};
+
+/**
+ * Which playoff games count, by year → week, picked by ESPN bracket. Pick'ems
+ * only offers and grades these. A week that isn't listed counts every game.
+ * EDIT per year.
+ */
+export const COUNTED_PLAYOFF_GAMES: Record<
+  number,
+  Record<number, CountedGames>
+> = {
+  2026: {
+    15: {
+      only: ["WINNERS_BRACKET"],
+      note: "Playoffs, round 1: only the upper-bracket games count.",
+    },
+    16: {
+      // The round-1 losers' game. ESPN files it under the winners' consolation
+      // ladder; nothing else is in that ladder until the semis are decided.
+      except: ["WINNERS_CONSOLATION_LADDER"],
+      note: "Playoffs, round 2: every game counts except the 5th-place game.",
+    },
+    // 17 (championship week): every game counts.
+  },
+};
+
+/** Whether a game counts (see COUNTED_PLAYOFF_GAMES). In a week with a rule, a
+ *  game whose bracket isn't known yet doesn't count — it can't be told apart
+ *  from the games that don't. */
+export function gameCounts(
+  year: number,
+  week: number,
+  tier: string | null | undefined,
+): boolean {
+  const rule = COUNTED_PLAYOFF_GAMES[year]?.[week];
+  if (!rule) return true;
+  if (!tier) return false;
+  return "only" in rule
+    ? rule.only.includes(tier as PlayoffTier)
+    : !rule.except.includes(tier as PlayoffTier);
+}
+
+/** The UI line for a week whose games don't all count, else null. */
+export function countedGamesNote(year: number, week: number): string | null {
+  return COUNTED_PLAYOFF_GAMES[year]?.[week]?.note ?? null;
+}
+
 /**
  * Fixed per-position baseline for a "good" fantasy week. Used to judge weekly
  * boom/bust and to color the weekly chart, so a "bust" means the same thing for

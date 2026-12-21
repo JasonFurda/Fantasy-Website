@@ -12,6 +12,7 @@ import {
   type Season,
   type Team,
 } from "@/lib/queries";
+import { gameCounts } from "@/lib/league-config";
 
 /** Pick'ems launched in 2026; earlier seasons have no picks to show. */
 export const PICKEMS_FIRST_YEAR = 2026;
@@ -106,6 +107,13 @@ export async function getPickemSeason(): Promise<Season | null> {
 
 export type PickResult = "correct" | "incorrect" | "push" | "pending";
 
+/** Whether a game is in Pick'ems at all. In the playoffs only the games that
+ *  matter count (league-config COUNTED_PLAYOFF_GAMES); the rest are neither
+ *  offered nor graded, and picks already made on them are ignored. */
+export function isPickable(m: Matchup): boolean {
+  return gameCounts(m.year, m.week, m.playoff_tier);
+}
+
 /** The winning franchise of a matchup that counts (see isPlayed), "tie" for a
  *  dead heat, or null while it's unplayed or its week is still live. */
 export function matchupWinner(
@@ -143,7 +151,9 @@ export type PickemStanding = {
 export type PickemSeasonData = {
   year: number;
   teams: Team[];
+  /** Pickable games only (see isPickable). */
   matchups: Matchup[];
+  /** Picks on pickable games only. */
   picks: PickRow[];
   /** Finished weeks with at least one graded pick, ascending. */
   gradedWeeks: number[];
@@ -160,14 +170,16 @@ export type PickemSeasonData = {
 export async function getPickemSeasonData(
   year: number,
 ): Promise<PickemSeasonData> {
-  const [teams, matchups, picks, seasons] = await Promise.all([
+  const [teams, allMatchups, allPicks, seasons] = await Promise.all([
     getTeams(year),
     getMatchups(year),
     getPickRows(year),
     getSeasons(),
   ]);
+  const matchups = allMatchups.filter(isPickable);
   const espnByTeamId = new Map(teams.map((t) => [t.id, t.espn_id]));
   const matchupById = new Map(matchups.map((m) => [m.id, m]));
+  const picks = allPicks.filter((p) => matchupById.has(p.matchupId));
   const liveFrom = firstUnfinishedWeek(seasons.find((s) => s.year === year));
 
   const records = new Map<number, Map<number, WeekRecord>>();

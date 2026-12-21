@@ -64,6 +64,9 @@ export type Matchup = {
    *  Thursday night on, so a leading team is not a winning team yet — see
    *  getMatchups for how the live week is identified. */
   final: boolean;
+  /** ESPN's bracket (see PlayoffTier in league-config): "NONE" in the regular
+   *  season, null if not synced yet. Only getMatchups fills it. */
+  playoff_tier?: string | null;
 };
 
 export type Standing = {
@@ -174,7 +177,7 @@ export const getMatchups = cached(async function getMatchups(
     supabase
       .from("matchups")
       .select(
-        "id, year, week, home_team_id, away_team_id, home_score, away_score",
+        "id, year, week, home_team_id, away_team_id, home_score, away_score, playoff_tier",
       )
       .eq("year", year)
       .order("week", { ascending: true }),
